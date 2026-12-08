@@ -1,0 +1,80 @@
+package br.com.desha.oracles
+
+import kotlin.random.Random
+
+/**
+ * Runs [play] over generated event histories: the small form, for oracles
+ * that judge laws inline with [law] while they drive. [oracleProperty] is the
+ * declared form, with observations, calibrations and reach.
+ *
+ * Each run gets a seed; [generate] draws the event list from it, and [play]
+ * must be deterministic in (seed, events) — every other random choice comes
+ * from the same seed. On a failure the event list is shrunk (whole chunks,
+ * then single events removed while the same law still fails) and the error
+ * names the seed, the minimal events and how to replay them.
+ *
+ * ORACLE_SEED=<n> replays one seed instead of generating. ORACLE_TALLY=1
+ * runs every seed and reports the first (shrunk) failure of each law, with
+ * how many histories broke each one — to see every law the code breaks.
+ */
+@Suppress("LoopWithTooManyJumpStatements")
+public fun <K> forAllHistories(
+    name: String,
+    iterations: Int,
+    generate: (Random) -> List<K>,
+    play: (seed: Long, events: List<K>) -> Unit,
+) {
+    val pinned = oracleEnv("ORACLE_SEED")?.toLongOrNull()
+    val seeds = if (pinned != null) {
+        listOf(pinned)
+    } else {
+        val r = Random(Random.nextLong())
+        List(oracleIterations(iterations)) { r.nextLong() }
+    }
+    val tally = oracleEnv("ORACLE_TALLY") != null
+    val firstByLaw = linkedMapOf<String?, String>()
+    val counts = mutableMapOf<String?, Int>()
+    for (seed in seeds) {
+        val events = generate(Random(seed))
+        val failure = attempt { play(seed, events) } ?: continue
+        val lawId = (failure as? LawViolation)?.law
+        counts[lawId] = (counts[lawId] ?: 0) + 1
+        if (tally && lawId in firstByLaw) continue
+        val minimal = shrink(events) { candidate ->
+            val again = attempt { play(seed, candidate) }
+            again != null && (again as? LawViolation)?.law == lawId
+        }
+        val minimalFailure = attempt { play(seed, minimal) } ?: failure
+        val report = buildString {
+            appendLine("$name failed at seed $seed (${events.size} events, shrunk to ${minimal.size}).")
+            appendLine("Minimal events: $minimal")
+            appendLine("Replay: ORACLE_SEED=$seed")
+            append(minimalFailure.message)
+        }
+        if (!tally) throw AssertionError(report, minimalFailure)
+        firstByLaw[lawId] = report
+    }
+    if (firstByLaw.isNotEmpty()) {
+        throw AssertionError(
+            buildString {
+                appendLine(
+                    "$name: ${counts.values.sum()} of ${seeds.size} histories failed — by law: " +
+                        counts.entries.joinToString { "${it.key ?: "crash"} ${it.value}" },
+                )
+                firstByLaw.values.forEach { appendLine(); append(it) }
+            },
+        )
+    }
+}
+
+private inline fun attempt(block: () -> Unit): Throwable? =
+    try {
+        block()
+        null
+    } catch (e: AssertionError) {
+        e
+    } catch (e: IllegalStateException) {
+        e
+    } catch (e: IllegalArgumentException) {
+        e
+    }

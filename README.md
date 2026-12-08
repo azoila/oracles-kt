@@ -1,0 +1,137 @@
+# oracles-kt
+
+Behavioural oracles for Kotlin Multiplatform. An oracle states what a feature
+must do as **laws**, checks them against an **independent model** over
+**generated histories**, proves its check can see bugs with **calibrations**,
+and proves its tests can catch them with a **gap check** (mutation testing
+limited to the code the oracle owns).
+
+The method and the shape of the API follow
+TanStack Oracles (`@tanstack/oracles`, MIT), written for TypeScript and Vitest. This is an independent Kotlin
+implementation, not affiliated with TanStack.
+
+Targets: JVM (and Android host tests through it), iOS, macOS, Linux. No
+runtime dependencies.
+
+## A property
+
+```kotlin
+private val property = oracleProperty(
+    id = "seats",
+    laws = listOf(
+        Law("S1", "Never more people seated than seats.", authority = "spec 2026-12-08"),
+        Law("S2", "A freed seat goes to whoever has waited longest.", authority = "spec 2026-12-08"),
+    ),
+    histories = Histories(generate = { r -> randomPlan(r) }, shrink = { p -> listShrinks(p.steps).map { p.copy(steps = it) } }),
+    resolve = { it },                                  // drawn history → the plan both sides read
+    driver = { plan, run ->                            // the real code, recorded
+        val seats = Seats(plan.capacity)
+        plan.steps.forEach { run.note(it.toString()); it.applyTo(seats) }
+        run.observe("state", State(seats.booked.sorted(), seats.queue))
+    },
+    check = { plan, trace -> judge {                   // the record against the model
+        holds("state", "S1", (trace.at("state") as State).seated.size <= plan.capacity, "overbooked")
+        differs("state", "S2", trace.at("state"), model(plan), "the queue was not honoured")
+    } },
+    reached = ::reached,                               // which interesting states a plan enters
+    constructed = listOf(Constructed("the incident", setOf("a freed seat with people waiting"), incidentPlan)),
+    calibrations = listOf(Calibration("the newest waiter jumps the queue", "S2", "the incident") { trace -> jumpQueue(trace) }),
+    owns = listOf(
+        "src/commonMain/kotlin/sample/Seats.kt",       // literal strings: the gap check reads them
+    ),
+)
+
+@Test fun seats() { property.verify() }
+```
+
+`verify()` runs, in order:
+
+1. **Validation.** Every constructed history must enter the states it names
+   (by `reached`), every declared state needs a constructed history, every
+   calibration must name a known law and history. An oracle that contradicts
+   itself throws `OracleDataError` before anything runs.
+2. **Constructed histories**, hand-built — usually the incidents.
+3. **Generated histories** under each fixed seed and one random seed, with a
+   reach count per state. A failure is shrunk while the same law still fails.
+4. **Calibrations**: the constructed history's trace, corrupted the way the
+   bug would, must fail with the named law. A calibration whose history
+   already fails on the real code is reported, since it proves nothing.
+
+A driver that throws `LawViolation` fails that law; any other throw is a
+`crash` failure, never an escaped exception. `property.replay(history, seed)`
+judges one history, for a pinned regression test.
+
+### Environment
+
+| Variable | Effect |
+|---|---|
+| `ORACLE_SEED=<n>` | replay one generated history (the failure prints it) |
+| `ORACLE_CONSTRUCTED=<name>` | run only that constructed history |
+| `ORACLE_RUNS_MULTIPLIER=<k>` | draw k times more histories |
+| `ORACLE_TALLY=1` | keep going after a failure; report the first failure of every law |
+
+## The small form
+
+For oracles that judge laws inline while they drive (long event histories over
+a stateful harness), `forAllHistories` + `law(...)` + `grammar(...)` give
+seeded generation, delta-debugging shrinking and replay without the
+declaration:
+
+```kotlin
+private val ops = grammar(3 to Op.Inc, 3 to Op.Dec, 1 to Op.Reset)
+
+@Test fun counter() = forAllHistories("counter", 500, { r -> ops.history(r, 5, 40) }) { seed, events ->
+    val h = History(seed, "counter")
+    for (op in events) { h.note(op.name); impl.apply(op); model.apply(op)
+        law("C1", h, impl.value == model.value) { "value ${impl.value}, model ${model.value}" } }
+}
+```
+
+## Gap check
+
+```
+path/to/oracles-kt/gap-check/gaps.sh com.example.SeatsOracle
+```
+
+Run from the root of the build holding the oracle. It reads the oracle's
+literal `owns = listOf(...)`, runs Pitest (command line, through a Gradle init
+script; the consumer's build files are untouched) over that oracle's JVM-side
+tests — the Android host tests when the module has Android code, else `jvm()`
+tests — mutating only the owned files and functions, and writes
+`<module>/build/oracle-gaps/<Oracle>/summary.md`: per function, mutants
+killed, survived, not reached, on a Kotlin null branch, or accepted.
+
+Survivors judged equivalent go in a literal `equivalent = listOf("File.kt | code fragment | why")`
+in the oracle. A survivor is a grammar gap, a missing calibration, an output
+no law covers, or an equivalent mutant — judged, never assumed.
+
+Needs Python 3 and a Gradle wrapper in the consumer build.
+
+## Writing an oracle
+
+1. **Probe** the feature with scratch programs; look for histories that break an intuitive promise.
+2. **Report findings** as potential bugs; the product owner decides: bug, limitation, or intended.
+3. **Write the laws** with their authority and limits.
+4. **Oracle first**: model, histories, driver, check; watch the approved bugs fail.
+5. **Fix**, then **gap check**, then close the gaps.
+
+Rules worth keeping: the model never calls the code it checks; observe errors
+instead of letting them escape; check both directions of a law ("never when
+not allowed" and "always when required"); normalise drawn values in `resolve`
+so histories shrink plainly; trace a failure before fixing — once fixes are in,
+it is as likely the model's as the code's.
+
+## Samples
+
+`samples/` holds a small feature and its oracle (`SeatsOracle`), also the
+target the gap check is tried on.
+
+## Building
+
+```
+./gradlew :oracles:jvmTest :samples:jvmTest
+./gradlew :oracles:publishToMavenLocal
+```
+
+Native tests run on the matching host (Apple Silicon for iOS simulator and
+macOS, Linux for Linux); elsewhere those targets compile only.
