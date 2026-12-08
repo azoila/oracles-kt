@@ -8,7 +8,10 @@ plugins {
 kotlin {
     explicitApi()
     jvmToolchain(17)
-    jvm()
+    // Bytecode for Java 11, so Android modules and older JVMs can inline the kit.
+    jvm {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11) }
+    }
     iosArm64()
     iosSimulatorArm64()
     macosArm64()
