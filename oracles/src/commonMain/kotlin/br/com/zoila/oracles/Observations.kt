@@ -1,4 +1,4 @@
-package br.com.desha.oracles
+package br.com.zoila.oracles
 
 /** One thing the driver saw at a named point of a run. */
 public data class Observation(val checkpoint: String, val value: Any?)
@@ -58,7 +58,7 @@ public class Judge internal constructor() {
     internal class Stop(val fail: Verdict.Fail) : Throwable()
 
     public fun differs(checkpoint: String, law: String, observed: Any?, expected: Any?, message: String) {
-        br.com.desha.oracles.differs(checkpoint, law, observed, expected, message)?.let { throw Stop(it) }
+        br.com.zoila.oracles.differs(checkpoint, law, observed, expected, message)?.let { throw Stop(it) }
     }
 
     public fun holds(checkpoint: String, law: String, condition: Boolean, message: String) {

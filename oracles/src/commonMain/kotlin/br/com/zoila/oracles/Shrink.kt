@@ -1,4 +1,4 @@
-package br.com.desha.oracles
+package br.com.zoila.oracles
 
 /** Delta debugging: drop chunks, halving the chunk size, while [stillFails]. */
 public fun <K> shrink(events: List<K>, stillFails: (List<K>) -> Boolean): List<K> {

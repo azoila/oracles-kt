@@ -1,3 +1,3 @@
-package br.com.desha.oracles
+package br.com.zoila.oracles
 
 public actual fun oracleEnv(name: String): String? = System.getenv(name)

@@ -1,4 +1,4 @@
-package br.com.desha.oracles
+package br.com.zoila.oracles
 
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString

@@ -13,6 +13,13 @@ implementation, not affiliated with TanStack.
 Targets: JVM (and Android host tests through it), iOS, macOS, Linux. No
 runtime dependencies.
 
+```kotlin
+// build.gradle.kts, from Maven Central
+commonTest.dependencies {
+    implementation("br.com.zoila.oracles:oracles:0.1.0")
+}
+```
+
 ## A property
 
 ```kotlin
@@ -132,6 +139,17 @@ target the gap check is tried on.
 ./gradlew :oracles:jvmTest :samples:jvmTest
 ./gradlew :oracles:publishToMavenLocal
 ```
+
+To work on the kit from an app, include this checkout as a composite build
+(`includeBuild("../oracles-kt")` in the app's `settings.gradle.kts`); Gradle
+then uses it in place of the published artifact.
+
+## Releasing
+
+Set `version` in `build.gradle.kts`, commit, and push a tag `v<version>`. The
+release workflow runs the tests and publishes every target to Maven Central
+from a macOS runner (the iOS and macOS targets build only there). Published
+versions are final: a fix ships as a new version.
 
 Native tests run on the matching host (Apple Silicon for iOS simulator and
 macOS, Linux for Linux); elsewhere those targets compile only.

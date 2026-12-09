@@ -1,13 +1,13 @@
 package sample
 
-import br.com.desha.oracles.Calibration
-import br.com.desha.oracles.Constructed
-import br.com.desha.oracles.Histories
-import br.com.desha.oracles.Law
-import br.com.desha.oracles.at
-import br.com.desha.oracles.judge
-import br.com.desha.oracles.listShrinks
-import br.com.desha.oracles.oracleProperty
+import br.com.zoila.oracles.Calibration
+import br.com.zoila.oracles.Constructed
+import br.com.zoila.oracles.Histories
+import br.com.zoila.oracles.Law
+import br.com.zoila.oracles.at
+import br.com.zoila.oracles.judge
+import br.com.zoila.oracles.listShrinks
+import br.com.zoila.oracles.oracleProperty
 import kotlin.test.Test
 
 /*

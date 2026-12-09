@@ -1,4 +1,4 @@
-package br.com.desha.oracles
+package br.com.zoila.oracles
 
 /**
  * A promise the feature makes, written as data so a report can quote it.

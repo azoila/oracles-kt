@@ -1,4 +1,4 @@
-package br.com.desha.oracles
+package br.com.zoila.oracles
 
 /** Reads an environment variable where the platform has them. */
 public expect fun oracleEnv(name: String): String?
