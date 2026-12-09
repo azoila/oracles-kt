@@ -1,6 +1,7 @@
 # Publishes oracles-kt to Maven Central when a tag v<version> is pushed.
 #
-# A macOS runner, because the iOS and macOS targets compile only on Apple
+# A macOS runner (a pinned image: the macos-latest arm64 pool could not
+# assign a runner for v0.1.0), because the iOS and macOS targets compile only on Apple
 # hosts; the JVM and Linux targets build there too, so one job publishes the
 # whole module.
 #
@@ -25,7 +26,7 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
