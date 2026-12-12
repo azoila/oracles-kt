@@ -16,7 +16,7 @@ runtime dependencies.
 ```kotlin
 // build.gradle.kts, from Maven Central
 commonTest.dependencies {
-    implementation("br.com.zoila.oracles:oracles:0.1.0")
+    implementation("br.com.zoila.oracles:oracles:0.2.0")
 }
 ```
 
