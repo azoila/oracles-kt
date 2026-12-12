@@ -160,7 +160,7 @@ def main(args):
     cmd = [
         "./gradlew", "-q", "--no-configuration-cache",
         "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pitest.init.gradle.kts"),
-        f"{project}:oracleGaps",
+        f"{project}:oracleGapsScript",
         f"-PoracleProject={project}",
         f"-PoraclePlatform={platform_of(module_of(oracle_path))}",
         f"-PoracleTests={','.join(args)}",
@@ -241,7 +241,8 @@ def summarize(report, owned, sources, simple, equivalent):
         out.append(f"| *{len(clean)} more, all killed* | {sum(counts[f]['killed'] for f in clean)} | 0 | 0 | 0 | 0 |")
     total = sum(sum(c.values()) for c in counts.values())
     real = sum(c["survived"] + c["no coverage"] for c in counts.values())
-    out += ["", f"{total} owned mutants; {real} need a look (survived or not reached).", ""]
+    totals = f"{total} owned mutants; {real} need a look (survived or not reached)."
+    out += ["", totals, ""]
     for fn in sorted(gaps):
         rows = sorted(gaps[fn], key=lambda g: (g[1] != "survived", g[0]))
         out.append(f"## {fn}")
@@ -250,7 +251,7 @@ def summarize(report, owned, sources, simple, equivalent):
         out.append("")
     with open(os.path.join(report, "summary.md"), "w") as f:
         f.write("\n".join(out))
-    print("\n".join(out[: out.index("") + 1 + len(counts) + 3]))
+    print("\n".join(out[: out.index(totals) + 1]))
     print(f"\nFull report: {os.path.relpath(report)}/summary.md (HTML: index.html)")
 
 

@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 include(":oracles")
 include(":samples")
+include(":gradle-plugin")

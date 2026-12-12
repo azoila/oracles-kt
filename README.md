@@ -126,6 +126,33 @@ private val declared = OracleDeclaration(
 
 ## Gap check
 
+With the Gradle plugin, in the module that holds the oracle:
+
+```kotlin
+// build.gradle.kts
+plugins {
+    id("br.com.zoila.oracles") version "<version>"
+}
+
+oracles {
+    jvmArgs.add("-Djdbc.drivers=org.sqlite.JDBC")   // optional: flags for the mutated test runs
+}
+```
+
+```
+./gradlew :app:oracleGaps --oracle=com.example.SeatsOracle [--also=com.example.MoreTests]
+```
+
+`oracleGaps` first runs `oracleManifest` — the oracle's test, filtered to that
+class, with `ORACLE_MANIFEST_ONLY=1` — to read what the oracle owns, then Pitest
+(resolved in your build; set `oracles { pitestVersion = "…" }` to pin another)
+over the module's JVM-side tests (`testAndroidHostTest`, else `jvmTest`, else
+`test`; `oracles { testTask = "…" }` to choose). It writes
+`build/oracle-gaps/<Oracle>/summary.md` and Pitest's HTML beside it. Needs
+oracles-kt 0.2.0 or later in the tests (the manifest).
+
+Without the plugin, the script does the same from a checkout of this repo:
+
 ```
 path/to/oracles-kt/gap-check/gaps.sh com.example.SeatsOracle
 ```
@@ -148,7 +175,7 @@ oracles-kt 0.1.0, writes no manifest; the gap check then falls back to reading
 literal `owns`/`equivalent` lists from its source.) A survivor is a grammar gap, a missing calibration, an output
 no law covers, or an equivalent mutant — judged, never assumed.
 
-Needs Python 3 and a Gradle wrapper in the consumer build.
+The script needs Python 3 and a Gradle wrapper in the consumer build.
 
 ## Writing an oracle
 

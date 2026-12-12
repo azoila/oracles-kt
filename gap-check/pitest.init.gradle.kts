@@ -1,4 +1,4 @@
-// Init script for gap-check/gaps.sh: adds an `oracleGaps` task to the
+// Init script for gap-check/gaps.sh: adds an `oracleGapsScript` task to the
 // project that holds the oracle, running Pitest's command line over that
 // project's JVM-side tests — the Android host tests of a KMP module with
 // Android code, else its `jvm()` tests. No Pitest Gradle plugin supports
@@ -15,7 +15,7 @@ gradle.projectsEvaluated {
     p.dependencies.add("oracleGapsPitest", "org.pitest:pitest-command-line:1.30.2")
     val android = rootProject.findProperty("oraclePlatform")?.toString() != "jvm"
     val hostTest = p.tasks.named(if (android) "testAndroidHostTest" else "jvmTest", Test::class.java).get()
-    p.tasks.register("oracleGaps", JavaExec::class.java) {
+    p.tasks.register("oracleGapsScript", JavaExec::class.java) {
         dependsOn(hostTest.dependsOn)
         val mutable = rootProject.property("oracleMutable").toString().split(",").map { rootProject.file(it) }
         val testDir = p.layout.buildDirectory.dir(if (android) "classes/kotlin/android/hostTest" else "classes/kotlin/jvm/test").get().asFile
