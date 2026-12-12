@@ -9,13 +9,16 @@ import kotlin.random.Random
  *
  * Each run gets a seed; [generate] draws the event list from it, and [play]
  * must be deterministic in (seed, events) — every other random choice comes
- * from the same seed. On a failure the event list is shrunk (whole chunks,
+ * from the same seed. The seeds come in sets of [iterations]: one from each
+ * fixed master seed ([DEFAULT_SEED], or the declaration's `fixedSeeds`), so
+ * every run plays those same histories, then one from a random master. On a failure the event list is shrunk (whole chunks,
  * then single events removed while the same law still fails) and the error
  * names the seed, the minimal events and how to replay them.
  *
  * ORACLE_SEED=<n> replays one seed instead of generating. ORACLE_TALLY=1
  * runs every seed and reports the first (shrunk) failure of each law, with
  * how many histories broke each one — to see every law the code breaks.
+ * ORACLE_FIXED_ONLY=1 skips the random set (the gap check sets it).
  */
 public fun <K> forAllHistories(
     name: String,
@@ -23,7 +26,7 @@ public fun <K> forAllHistories(
     generate: (Random) -> List<K>,
     play: (seed: Long, events: List<K>) -> Unit,
 ) {
-    runHistories(name, iterations, generate, play)
+    runHistories(name, iterations, generate, listOf(DEFAULT_SEED), play)
 }
 
 /**
@@ -41,7 +44,7 @@ public fun <K> forAllHistories(
 ) {
     declaration.validate()
     if (writeManifestIfAsked(declaration.id, declaration::manifest)) return
-    runHistories(name, iterations, generate, play)
+    runHistories(name, iterations, generate, declaration.fixedSeeds, play)
 }
 
 @Suppress("LoopWithTooManyJumpStatements")
@@ -49,19 +52,15 @@ private fun <K> runHistories(
     name: String,
     iterations: Int,
     generate: (Random) -> List<K>,
+    fixedSeeds: List<Long>,
     play: (seed: Long, events: List<K>) -> Unit,
 ) {
-    val pinned = oracleEnv("ORACLE_SEED")?.toLongOrNull()
-    val seeds = if (pinned != null) {
-        listOf(pinned)
-    } else {
-        val r = Random(Random.nextLong())
-        List(oracleIterations(iterations)) { r.nextLong() }
-    }
+    val sets = seedSets(fixedSeeds, oracleIterations(iterations))
+    val total = sets.sumOf { it.second.size }
     val tally = oracleEnv("ORACLE_TALLY") != null
     val firstByLaw = linkedMapOf<String?, String>()
     val counts = mutableMapOf<String?, Int>()
-    for (seed in seeds) {
+    for ((label, seeds) in sets) for (seed in seeds) {
         val events = generate(Random(seed))
         val failure = attempt { play(seed, events) } ?: continue
         val lawId = (failure as? LawViolation)?.law
@@ -73,7 +72,7 @@ private fun <K> runHistories(
         }
         val minimalFailure = attempt { play(seed, minimal) } ?: failure
         val report = buildString {
-            appendLine("$name failed at seed $seed (${events.size} events, shrunk to ${minimal.size}).")
+            appendLine("$name failed at seed $seed, $label (${events.size} events, shrunk to ${minimal.size}).")
             appendLine("Minimal events: $minimal")
             appendLine("Replay: ORACLE_SEED=$seed")
             append(minimalFailure.message)
@@ -85,7 +84,7 @@ private fun <K> runHistories(
         throw AssertionError(
             buildString {
                 appendLine(
-                    "$name: ${counts.values.sum()} of ${seeds.size} histories failed — by law: " +
+                    "$name: ${counts.values.sum()} of $total histories failed — by law: " +
                         counts.entries.joinToString { "${it.key ?: "crash"} ${it.value}" },
                 )
                 firstByLaw.values.forEach { appendLine(); append(it) }

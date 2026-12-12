@@ -30,6 +30,8 @@ public class OracleDeclaration(
     public val laws: List<Law> = emptyList(),
     public val owns: List<String> = emptyList(),
     public val equivalent: List<String> = emptyList(),
+    /** The master seeds [forAllHistories] always plays, ahead of the random one. */
+    public val fixedSeeds: List<Long> = listOf(DEFAULT_SEED),
 ) {
     /** Refuses a declaration that contradicts itself; throws [OracleDataError]. */
     public fun validate() {
@@ -39,7 +41,7 @@ public class OracleDeclaration(
 
     /** The declaration as JSON, the same format [OracleProperty.manifest] writes. Validates first. */
     public fun manifest(): String =
-        validate().let { manifestJson("histories", id, laws, emptySet(), emptyList(), emptyList(), owns, equivalent, null, emptyList()) }
+        validate().let { manifestJson("histories", id, laws, emptySet(), emptyList(), emptyList(), owns, equivalent, null, fixedSeeds) }
 }
 
 /**

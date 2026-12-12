@@ -76,6 +76,7 @@ judges one history, for a pinned regression test.
 | `ORACLE_CONSTRUCTED=<name>` | run only that constructed history |
 | `ORACLE_RUNS_MULTIPLIER=<k>` | draw k times more histories |
 | `ORACLE_TALLY=1` | keep going after a failure; report the first failure of every law |
+| `ORACLE_FIXED_ONLY=1` | play only the fixed seed sets, so every run plays the same histories (the gap check sets it) |
 | `ORACLE_MANIFEST_DIR=<dir>` | `verify()` first writes the declaration to `<dir>/<id>.json` (JVM) |
 | `ORACLE_MANIFEST_ONLY=1` | with the above, stop after writing; run nothing |
 
@@ -104,6 +105,10 @@ private val ops = grammar(3 to Op.Inc, 3 to Op.Dec, 1 to Op.Reset)
 }
 ```
 
+Both forms play one set of histories per fixed master seed (`DEFAULT_SEED`
+unless declared otherwise), the same every run, then one set from a random
+master seed.
+
 To give the gap check (and other tools) a manifest, declare what the oracle
 owns and pass the declaration before the play function:
 
@@ -113,6 +118,7 @@ private val declared = OracleDeclaration(
     laws = listOf(Law("C1", "The value is the sum of the steps since the last reset.", "spec 2026-12-08")),
     owns = listOf("src/commonMain/kotlin/…/Counter.kt"),
     equivalent = listOf("Counter.kt | decs = 0 | a reset clears it anyway"),
+    // fixedSeeds = listOf(…),   // default: listOf(DEFAULT_SEED)
 )
 
 @Test fun counter() = forAllHistories("counter", 500, { r -> ops.history(r, 5, 40) }, declared, ::play)
@@ -130,7 +136,9 @@ script; the consumer's build files are untouched) over that oracle's JVM-side
 tests — the Android host tests when the module has Android code, else `jvm()`
 tests — mutating only the owned files and functions, and writes
 `<module>/build/oracle-gaps/<Oracle>/summary.md`: per function, mutants
-killed, survived, not reached, on a Kotlin null branch, or accepted.
+killed, survived, not reached, on a Kotlin null branch, or accepted. The
+mutated runs play only the fixed seed sets (`ORACLE_FIXED_ONLY=1`), so two
+runs over the same code give the same report.
 
 Survivors judged equivalent go in the property's
 `equivalent = listOf("File.kt | code fragment | why")`. `owns` and

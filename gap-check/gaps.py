@@ -173,8 +173,11 @@ def main(args):
     print(f"oracle gaps: {simple} owns {len(owns)} entries in {len(mutable)} module(s); running Pitest…", flush=True)
     log = os.path.join(ROOT, oracle_module, "build", f"oracle-gaps-{simple}.log")
     os.makedirs(os.path.dirname(log), exist_ok=True)
+    # Fixed seeds only: a mutant killed by a lucky random history one run and
+    # missed the next would make the report differ between identical runs.
+    env = dict(os.environ, ORACLE_FIXED_ONLY="1")
     with open(log, "w") as out:
-        code = subprocess.call(cmd, stdout=out, stderr=subprocess.STDOUT)
+        code = subprocess.call(cmd, stdout=out, stderr=subprocess.STDOUT, env=env)
     if code != 0:
         tail = open(log).read().splitlines()[-25:]
         die("Pitest run failed (log: %s)\n%s" % (log, "\n".join(tail)))

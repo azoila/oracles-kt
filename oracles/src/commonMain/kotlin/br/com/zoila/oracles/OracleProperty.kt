@@ -91,7 +91,8 @@ public const val DEFAULT_SEED: Long = 20261208L
  * Environment: ORACLE_SEED=<n> replays one generated history;
  * ORACLE_CONSTRUCTED=<name> runs only that constructed history;
  * ORACLE_RUNS_MULTIPLIER=<k> draws k times more; ORACLE_TALLY=1 keeps going
- * after a failure to count every law the code breaks.
+ * after a failure to count every law the code breaks; ORACLE_FIXED_ONLY=1
+ * skips the random seed, so every run plays the same histories.
  * ORACLE_MANIFEST_DIR=<dir> makes [verify] first write the declaration to
  * `<dir>/<id>.json` (see [manifest]); ORACLE_MANIFEST_ONLY=1 then stops there,
  * without running anything.
@@ -208,17 +209,8 @@ public class OracleProperty<H, P> internal constructor(
         val reach = states.associateWithTo(linkedMapOf()) { 0 }
         val failures = mutableListOf<Failure>()
         val tally = oracleEnv("ORACLE_TALLY") != null
-        val pinned = oracleEnv("ORACLE_SEED")?.toLongOrNull()
         if (oracleEnv("ORACLE_CONSTRUCTED") != null) return OracleReport(id, 0, reach) to failures
-        val sets: List<Pair<String, List<Long>>> = if (pinned != null) {
-            listOf("pinned" to listOf(pinned))
-        } else {
-            val masters = fixedSeeds.map { "fixed seed $it" to it } + ("random seed" to Random.nextLong())
-            masters.map { (label, master) ->
-                val r = Random(master)
-                "$label ($master)" to List(oracleIterations(runs)) { r.nextLong() }
-            }
-        }
+        val sets = seedSets(fixedSeeds, oracleIterations(runs))
         var total = 0
         val seenLaws = mutableSetOf<String>()
         for ((label, seeds) in sets) {

@@ -91,6 +91,35 @@ class ForAllHistoriesTest {
     }
 
     @Test
+    fun theFixedSeedsPlayTheSameHistoriesEveryRun() {
+        fun seedsOf(declaration: OracleDeclaration?): List<Long> {
+            val seen = mutableListOf<Long>()
+            val gen = { r: Random -> ops.history(r, 1, 3) }
+            if (declaration == null) {
+                forAllHistories("seeds", 20, gen) { seed, _ -> seen += seed }
+            } else {
+                forAllHistories("seeds", 20, gen, declaration) { seed, _ -> seen += seed }
+            }
+            return seen
+        }
+        val a = seedsOf(null)
+        val b = seedsOf(null)
+        assertEquals(40, a.size, "one fixed set and one random set of 20")
+        assertEquals(a.take(20), b.take(20), "the fixed set is the same every run")
+        assertTrue(a.drop(20) != b.drop(20), "the random set is not")
+        val two = seedsOf(OracleDeclaration("seeds", fixedSeeds = listOf(1L, 2L)))
+        assertEquals(60, two.size, "two fixed sets and one random set")
+        assertEquals(seedsOf(OracleDeclaration("seeds", fixedSeeds = listOf(1L, 2L))).take(40), two.take(40))
+    }
+
+    @Test
+    fun withoutTheRandomSetEveryRunIsTheSame() {
+        val a = seedSets(listOf(DEFAULT_SEED), 50, includeRandom = false)
+        assertEquals(listOf("fixed seed $DEFAULT_SEED ($DEFAULT_SEED)"), a.map { it.first })
+        assertEquals(a, seedSets(listOf(DEFAULT_SEED), 50, includeRandom = false))
+    }
+
+    @Test
     fun shrinkKeepsOnlyWhatTheFailureNeeds() {
         val events = (1..50).toList()
         val minimal = shrink(events) { 7 in it && 31 in it }
