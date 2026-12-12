@@ -46,6 +46,8 @@ class OraclePropertyTest {
         calibrations: List<Calibration> = emptyList(),
         constructed: List<Constructed<List<Op>>> = listOf(twoDecsThenReset, plain),
         driverThrows: Boolean = false,
+        owns: List<String> = emptyList(),
+        equivalent: List<String> = emptyList(),
     ) = oracleProperty<List<Op>, List<Op>>(
         id = "counter",
         laws = listOf(law),
@@ -61,6 +63,8 @@ class OraclePropertyTest {
         reached = ::reach,
         constructed = constructed,
         calibrations = calibrations,
+        owns = owns,
+        equivalent = equivalent,
         runs = 200,
     )
 
@@ -117,6 +121,39 @@ class OraclePropertyTest {
     fun replayJudgesOneHistory() {
         assertIs<Verdict.Fail>(property(buggy = true).replay(listOf(Op.Dec, Op.Dec, Op.Reset)))
         assertEquals(Verdict.Pass, property(buggy = false).replay(listOf(Op.Dec, Op.Dec, Op.Reset)))
+    }
+
+    @Test
+    fun theManifestCarriesTheDeclaration() {
+        val m = property(
+            buggy = false,
+            calibrations = listOf(offByOne),
+            owns = listOf("src/commonMain/kotlin/Counter.kt", "src/commonMain/kotlin/Other.kt#reset"),
+            equivalent = listOf("Counter.kt | decs = 0 | a reset clears it anyway"),
+        ).manifest()
+        assertTrue("\"manifestVersion\": $MANIFEST_VERSION" in m, m)
+        assertTrue("\"form\": \"property\"" in m, m)
+        assertTrue("\"id\": \"counter\"" in m, m)
+        assertTrue("{\"id\": \"C1\", \"statement\": \"The value is the sum of the steps since the last reset.\", \"authority\": \"test\", \"limits\": null}" in m, m)
+        assertTrue("\"a reset after two decs\"" in m, m)
+        assertTrue("{\"name\": \"the value is off by one\", \"law\": \"C1\", \"history\": \"a few steps\"}" in m, m)
+        assertTrue("\"src/commonMain/kotlin/Other.kt#reset\"" in m, m)
+        assertTrue("{\"file\": \"Counter.kt\", \"fragment\": \"decs = 0\", \"why\": \"a reset clears it anyway\"}" in m, m)
+        assertTrue("\"fixedSeeds\": [\n    \"$DEFAULT_SEED\"\n  ]" in m, m)
+    }
+
+    @Test
+    fun theManifestEscapesText() {
+        val quoted = Constructed("a \"quoted\"\\name\twith\ncontrol", setOf("no reset"), listOf(Op.Inc))
+        val m = property(buggy = false, constructed = listOf(twoDecsThenReset, quoted)).manifest()
+        assertTrue("\"a \\\"quoted\\\"\\\\name\\twith\\ncontrol\"" in m, m)
+        assertEquals("a_b.c-d_.json", manifestFileName("a/b.c-d?"))
+    }
+
+    @Test
+    fun aMalformedEquivalentIsRefused() {
+        val e = assertFailsWith<OracleDataError> { property(buggy = false, equivalent = listOf("Counter.kt | no reason")).verify() }
+        assertTrue("equivalent entry must be" in e.message.orEmpty(), e.message)
     }
 
     @Test

@@ -2,6 +2,8 @@
 """The gap check for an oracle (oracles-kt). See gap-check/gaps.sh and README.md."""
 import collections
 import glob
+import json
+import shutil
 import os
 import re
 import subprocess
@@ -9,6 +11,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = os.getcwd()
+MANIFEST_VERSION = 1
 DECL = re.compile(
     r"^(?:(?:public|internal|private|data|sealed|abstract|open|enum|value|inline|fun)\s+)*"
     r"(?:class|object|interface)\s+(\w+)",
@@ -28,6 +31,32 @@ def find_oracle(fqn):
     if len(hits) != 1:
         die(f"expected one source file for {fqn}, found {hits or 'none'}")
     return hits[0]
+
+
+def read_manifest(fqn, module, platform, out_dir):
+    """Runs the oracle's tests with ORACLE_MANIFEST_ONLY: each property writes
+    its declaration and returns. Returns (owns, equivalent, ids), or None when
+    nothing was written (an oracle built against oracles-kt 0.1.0)."""
+    shutil.rmtree(out_dir, ignore_errors=True)
+    task = "testAndroidHostTest" if platform == "android" else "jvmTest"
+    project = ":" + module.replace("/", ":")
+    env = dict(os.environ, ORACLE_MANIFEST_DIR=out_dir, ORACLE_MANIFEST_ONLY="1")
+    cmd = ["./gradlew", "-q", f"{project}:{task}", "--tests", fqn, "--rerun"]
+    run = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    files = sorted(glob.glob(os.path.join(out_dir, "*.json")))
+    if not files:
+        if run.returncode != 0:
+            die("could not run %s to read its manifest:\n%s" % (fqn, "\n".join(run.stdout.splitlines()[-25:])))
+        return None
+    owns, equivalent, ids = [], [], []
+    for f in files:
+        m = json.load(open(f))
+        if m.get("manifestVersion") != MANIFEST_VERSION:
+            die(f"{f}: manifest version {m.get('manifestVersion')}, this gap check reads {MANIFEST_VERSION} — use the gap check from the same oracles-kt release")
+        ids.append(m["id"])
+        owns += [o for o in m["owns"] if o not in owns]
+        equivalent += [(e["file"], e["fragment"], e["why"]) for e in m["equivalent"]]
+    return owns, equivalent, ids
 
 
 def read_owns(path):
@@ -94,7 +123,21 @@ def main(args):
     oracle_fqn = args[0]
     oracle_path = find_oracle(oracle_fqn)
     oracle_module = module_of(oracle_path)
-    owns = read_owns(oracle_path)
+    simple = oracle_fqn.rsplit(".", 1)[-1]
+    report = os.path.join(ROOT, oracle_module, "build/oracle-gaps", simple)
+    # Only an oracleProperty or an OracleDeclaration writes a manifest; for a bare
+    # forAllHistories the manifest run would play the whole oracle once for nothing.
+    declared = re.search(r"\b(oracleProperty|OracleDeclaration)\b", open(oracle_path).read())
+    manifest = declared and read_manifest(oracle_fqn, oracle_module, platform_of(oracle_module), os.path.join(report, "manifest"))
+    if manifest:
+        owns, equivalent, ids = manifest
+        print(f"oracle gaps: read the manifest of {', '.join(ids)}", flush=True)
+    else:
+        why = "wrote no manifest (built against oracles-kt 0.1.0?)" if declared else "declares nothing (no oracleProperty or OracleDeclaration)"
+        print(f"oracle gaps: {simple} {why}; reading the literal owns from {oracle_path}", flush=True)
+        owns, equivalent = read_owns(oracle_path), read_equivalent(oracle_path)
+    if not owns:
+        die(f"{simple} owns nothing: list the production files it holds in `owns`")
 
     targets, mutable, sources, owned = [], [], [], []
     for entry in owns:
@@ -113,8 +156,6 @@ def main(args):
                 sources.append(d)
         owned.append((pkg, os.path.basename(path), fn or None, path))
 
-    simple = oracle_fqn.rsplit(".", 1)[-1]
-    report = os.path.join(ROOT, oracle_module, "build/oracle-gaps", simple)
     project = ":" + oracle_module.replace("/", ":")
     cmd = [
         "./gradlew", "-q", "--no-configuration-cache",
@@ -137,7 +178,7 @@ def main(args):
     if code != 0:
         tail = open(log).read().splitlines()[-25:]
         die("Pitest run failed (log: %s)\n%s" % (log, "\n".join(tail)))
-    summarize(report, owned, sources, simple, read_equivalent(oracle_path))
+    summarize(report, owned, sources, simple, equivalent)
 
 
 def owned_entry(owned, mutated_class, source_file, method):

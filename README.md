@@ -44,7 +44,7 @@ private val property = oracleProperty(
     constructed = listOf(Constructed("the incident", setOf("a freed seat with people waiting"), incidentPlan)),
     calibrations = listOf(Calibration("the newest waiter jumps the queue", "S2", "the incident") { trace -> jumpQueue(trace) }),
     owns = listOf(
-        "src/commonMain/kotlin/sample/Seats.kt",       // literal strings: the gap check reads them
+        "src/commonMain/kotlin/sample/Seats.kt",       // what the gap check may mutate
     ),
 )
 
@@ -76,6 +76,16 @@ judges one history, for a pinned regression test.
 | `ORACLE_CONSTRUCTED=<name>` | run only that constructed history |
 | `ORACLE_RUNS_MULTIPLIER=<k>` | draw k times more histories |
 | `ORACLE_TALLY=1` | keep going after a failure; report the first failure of every law |
+| `ORACLE_MANIFEST_DIR=<dir>` | `verify()` first writes the declaration to `<dir>/<id>.json` (JVM) |
+| `ORACLE_MANIFEST_ONLY=1` | with the above, stop after writing; run nothing |
+
+### Manifest
+
+`property.manifest()` returns the declaration as JSON: id, laws, states,
+constructed histories, calibrations, `owns`, `equivalent`, runs and seeds.
+`OracleDeclaration.manifest()` writes the same format for the small form
+(`"form": "histories"`, with laws, `owns` and `equivalent`).
+Tools read it instead of parsing the oracle's source; the gap check does.
 
 ## The small form
 
@@ -94,22 +104,40 @@ private val ops = grammar(3 to Op.Inc, 3 to Op.Dec, 1 to Op.Reset)
 }
 ```
 
+To give the gap check (and other tools) a manifest, declare what the oracle
+owns and pass the declaration before the play function:
+
+```kotlin
+private val declared = OracleDeclaration(
+    id = "counter",
+    laws = listOf(Law("C1", "The value is the sum of the steps since the last reset.", "spec 2026-12-08")),
+    owns = listOf("src/commonMain/kotlin/…/Counter.kt"),
+    equivalent = listOf("Counter.kt | decs = 0 | a reset clears it anyway"),
+)
+
+@Test fun counter() = forAllHistories("counter", 500, { r -> ops.history(r, 5, 40) }, declared, ::play)
+```
+
 ## Gap check
 
 ```
 path/to/oracles-kt/gap-check/gaps.sh com.example.SeatsOracle
 ```
 
-Run from the root of the build holding the oracle. It reads the oracle's
-literal `owns = listOf(...)`, runs Pitest (command line, through a Gradle init
+Run from the root of the build holding the oracle. It runs the oracle's test
+once with `ORACLE_MANIFEST_ONLY=1` to read its `owns` from the manifest, runs Pitest (command line, through a Gradle init
 script; the consumer's build files are untouched) over that oracle's JVM-side
 tests — the Android host tests when the module has Android code, else `jvm()`
 tests — mutating only the owned files and functions, and writes
 `<module>/build/oracle-gaps/<Oracle>/summary.md`: per function, mutants
 killed, survived, not reached, on a Kotlin null branch, or accepted.
 
-Survivors judged equivalent go in a literal `equivalent = listOf("File.kt | code fragment | why")`
-in the oracle. A survivor is a grammar gap, a missing calibration, an output
+Survivors judged equivalent go in the property's
+`equivalent = listOf("File.kt | code fragment | why")`. `owns` and
+`equivalent` are ordinary values: constants and shared lists work. (A bare
+`forAllHistories` without an `OracleDeclaration`, or an oracle built against
+oracles-kt 0.1.0, writes no manifest; the gap check then falls back to reading
+literal `owns`/`equivalent` lists from its source.) A survivor is a grammar gap, a missing calibration, an output
 no law covers, or an equivalent mutant — judged, never assumed.
 
 Needs Python 3 and a Gradle wrapper in the consumer build.

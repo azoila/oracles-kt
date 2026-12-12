@@ -92,6 +92,9 @@ public const val DEFAULT_SEED: Long = 20261208L
  * ORACLE_CONSTRUCTED=<name> runs only that constructed history;
  * ORACLE_RUNS_MULTIPLIER=<k> draws k times more; ORACLE_TALLY=1 keeps going
  * after a failure to count every law the code breaks.
+ * ORACLE_MANIFEST_DIR=<dir> makes [verify] first write the declaration to
+ * `<dir>/<id>.json` (see [manifest]); ORACLE_MANIFEST_ONLY=1 then stops there,
+ * without running anything.
  */
 public class OracleProperty<H, P> internal constructor(
     public val id: String,
@@ -104,8 +107,10 @@ public class OracleProperty<H, P> internal constructor(
     public val constructed: List<Constructed<H>>,
     public val states: Set<String>,
     public val calibrations: List<Calibration>,
-    /** Production code the gap check may mutate; the script reads the literal from the source. */
+    /** Production code the gap check may mutate: `path/to/File.kt`, or `path/to/File.kt#function`. */
     public val owns: List<String>,
+    /** Gap-check survivors judged equivalent: `"File.kt | code fragment | why"`. */
+    public val equivalent: List<String>,
     private val runs: Int,
     private val fixedSeeds: List<Long>,
     private val describe: (H) -> String,
@@ -136,8 +141,7 @@ public class OracleProperty<H, P> internal constructor(
     /** Refuses an oracle that contradicts itself; throws [OracleDataError]. */
     public fun validate() {
         val problems = mutableListOf<String>()
-        val ids = laws.map { it.id }
-        if (ids.size != ids.toSet().size) problems += "law ids repeat: $ids"
+        problems += lawProblems(laws)
         val names = constructed.map { it.name }
         if (names.size != names.toSet().size) problems += "constructed history names repeat: $names"
         for (c in constructed) {
@@ -154,12 +158,14 @@ public class OracleProperty<H, P> internal constructor(
             if (cal.law !in lawIds) problems += "calibration \"${cal.name}\" names unknown law ${cal.law}"
             if (cal.history !in names) problems += "calibration \"${cal.name}\" names unknown constructed history \"${cal.history}\""
         }
+        problems += equivalentProblems(equivalent)
         if (problems.isNotEmpty()) throw OracleDataError("$id: the oracle is inconsistent:\n- " + problems.joinToString("\n- "))
     }
 
     /** Runs every phase and throws one [AssertionError] listing each law the code broke. */
     public fun verify(): OracleReport {
         validate()
+        if (writeManifestIfAsked(id, ::manifest)) return OracleReport(id, 0, states.associateWith { 0 })
         val failures = mutableListOf<Failure>()
         failures += constructedFailures()
         val (report, generated) = generatedFailures()
@@ -173,6 +179,15 @@ public class OracleProperty<H, P> internal constructor(
         }
         return report
     }
+
+    /**
+     * The declaration as JSON — id, laws, states, constructed histories,
+     * calibrations, owns, equivalent, runs, seeds — for tools that read the
+     * oracle without parsing its source. Validates first, so a manifest
+     * always describes a consistent oracle.
+     */
+    public fun manifest(): String =
+        validate().let { manifestJson("property", id, laws, states, constructed, calibrations, owns, equivalent, runs, fixedSeeds) }
 
     /** Replays one history under one seed, as a pinned regression test does. */
     public fun replay(history: H, seed: Long = fixedSeeds.firstOrNull() ?: DEFAULT_SEED): Verdict = play(history, seed).verdict
@@ -284,9 +299,11 @@ public fun <H, P> oracleProperty(
     states: Set<String> = constructed.flatMapTo(linkedSetOf()) { it.enters },
     calibrations: List<Calibration> = emptyList(),
     owns: List<String> = emptyList(),
+    equivalent: List<String> = emptyList(),
     runs: Int = 100,
     fixedSeeds: List<Long> = listOf(DEFAULT_SEED),
     describe: (H) -> String = { it.toString() },
 ): OracleProperty<H, P> = OracleProperty(
-    id, laws, histories, resolve, driver, check, reached, constructed, states, calibrations, owns, runs, fixedSeeds, describe,
+    id, laws, histories, resolve, driver, check, reached, constructed, states, calibrations, owns, equivalent, runs, fixedSeeds, describe,
 )
+

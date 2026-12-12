@@ -52,6 +52,44 @@ class ForAllHistoriesTest {
         assertTrue("Replay: ORACLE_SEED=" in msg, msg)
     }
 
+    private val declared = OracleDeclaration(
+        id = "counter",
+        laws = listOf(Law("C1", "The value is the sum of the steps since the last reset.", "test")),
+        owns = listOf("src/commonMain/kotlin/Counter.kt#apply"),
+        equivalent = listOf("Counter.kt | decs = 0 | a reset clears it anyway"),
+    )
+
+    @Test
+    fun aDeclaredOracleStillFindsTheBug() {
+        val e = assertFailsWith<AssertionError> {
+            forAllHistories("counter", 500, { r -> ops.history(r, 5, 40) }, declared, ::play)
+        }
+        assertTrue("Minimal events: [Dec, Dec, Reset]" in e.message.orEmpty(), e.message)
+    }
+
+    @Test
+    fun theDeclarationWritesTheSameManifestFormat() {
+        val m = declared.manifest()
+        assertTrue("\"form\": \"histories\"" in m, m)
+        assertTrue("\"id\": \"counter\"" in m, m)
+        assertTrue("\"statement\": \"The value is the sum of the steps since the last reset.\"" in m, m)
+        assertTrue("\"src/commonMain/kotlin/Counter.kt#apply\"" in m, m)
+        assertTrue("{\"file\": \"Counter.kt\", \"fragment\": \"decs = 0\", \"why\": \"a reset clears it anyway\"}" in m, m)
+        assertTrue("\"runs\": null" in m, m)
+    }
+
+    @Test
+    fun aBadDeclarationIsRefusedBeforeAnythingRuns() {
+        var played = false
+        val bad = OracleDeclaration("counter", laws = listOf(Law("C1", "a", "t"), Law("C1", "b", "t")), equivalent = listOf("no pipes"))
+        val e = assertFailsWith<OracleDataError> {
+            forAllHistories("counter", 10, { r -> ops.history(r, 1, 5) }, bad) { _, _ -> played = true }
+        }
+        val msg = e.message.orEmpty()
+        assertTrue("law ids repeat" in msg && "equivalent entry must be" in msg, msg)
+        assertTrue(!played)
+    }
+
     @Test
     fun shrinkKeepsOnlyWhatTheFailureNeeds() {
         val events = (1..50).toList()

@@ -17,8 +17,35 @@ import kotlin.random.Random
  * runs every seed and reports the first (shrunk) failure of each law, with
  * how many histories broke each one — to see every law the code breaks.
  */
-@Suppress("LoopWithTooManyJumpStatements")
 public fun <K> forAllHistories(
+    name: String,
+    iterations: Int,
+    generate: (Random) -> List<K>,
+    play: (seed: Long, events: List<K>) -> Unit,
+) {
+    runHistories(name, iterations, generate, play)
+}
+
+/**
+ * [forAllHistories] for an oracle that [declares][OracleDeclaration] its
+ * laws, owns and equivalent survivors: the declaration is validated first,
+ * and under ORACLE_MANIFEST_DIR written as `<dir>/<id>.json` for the gap check
+ * (ORACLE_MANIFEST_ONLY=1 then stops there, without playing anything).
+ */
+public fun <K> forAllHistories(
+    name: String,
+    iterations: Int,
+    generate: (Random) -> List<K>,
+    declaration: OracleDeclaration,
+    play: (seed: Long, events: List<K>) -> Unit,
+) {
+    declaration.validate()
+    if (writeManifestIfAsked(declaration.id, declaration::manifest)) return
+    runHistories(name, iterations, generate, play)
+}
+
+@Suppress("LoopWithTooManyJumpStatements")
+private fun <K> runHistories(
     name: String,
     iterations: Int,
     generate: (Random) -> List<K>,
