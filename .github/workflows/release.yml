@@ -50,7 +50,7 @@ jobs:
           fi
 
       - name: Test
-        run: ./gradlew :oracles:allTests :samples:jvmTest
+        run: ./gradlew :oracles:allTests :samples:jvmTest :gradle-plugin:test
 
       - name: Publish to Maven Central
         env:
@@ -58,4 +58,4 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew :oracles:publishAndReleaseToMavenCentral --no-configuration-cache
+        run: ./gradlew :oracles:publishAndReleaseToMavenCentral :gradle-plugin:publishAndReleaseToMavenCentral --no-configuration-cache

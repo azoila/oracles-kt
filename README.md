@@ -16,7 +16,7 @@ runtime dependencies.
 ```kotlin
 // build.gradle.kts, from Maven Central
 commonTest.dependencies {
-    implementation("br.com.zoila.oracles:oracles:0.2.0")
+    implementation("br.com.zoila.oracles:oracles:0.3.0")
 }
 ```
 
@@ -126,12 +126,13 @@ private val declared = OracleDeclaration(
 
 ## Gap check
 
-With the Gradle plugin, in the module that holds the oracle:
+With the Gradle plugin (on Maven Central: keep `mavenCentral()` in
+`pluginManagement { repositories { … } }`), in the module that holds the oracle:
 
 ```kotlin
 // build.gradle.kts
 plugins {
-    id("br.com.zoila.oracles") version "<version>"
+    id("br.com.zoila.oracles") version "0.3.0"
 }
 
 oracles {

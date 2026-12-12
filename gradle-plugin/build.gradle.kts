@@ -34,6 +34,8 @@ gradlePlugin {
 }
 
 dependencies {
+    compileOnly(kotlin("stdlib"))
+    testImplementation(kotlin("stdlib"))
     testImplementation(kotlin("test"))
     testImplementation(gradleTestKit())
 }
