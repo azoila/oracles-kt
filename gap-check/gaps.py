@@ -18,6 +18,25 @@ DECL = re.compile(
     re.M,
 )
 NULL_BRANCH = re.compile(r"!!|\?\.|\?:|== null|!= null|\.let\b")
+# Anything in a source line that compiles to a branch; a mutated conditional on a line with none, the compiler wrote.
+CONDITION = re.compile(
+    r"\b(if|when|while|for|is|in|as\?|takeIf|takeUnless|require|check|filter\w*|any|all|none|first\w*|last\w*|find\w*|count|contains\w*|is\w*Empty|isNullOr\w*)\b|==|!=|<|>|\?|!|&&|\|\|"
+)
+NULL_BRANCH_KIND = "null branch (likely equivalent)"
+GENERATED_KIND = "compiler-generated (likely equivalent)"
+
+
+def compiler_generated(line, file_lines, code, mutator, description):
+    """Kotlin plumbing, not the code as written: a line past the end of the file (an inline
+    function's body), the coroutine state machine's throwOnFailure, a null returned where a
+    Unit function ends, or a conditional on a line with no condition in it (a suspend point)."""
+    if line > file_lines:
+        return True
+    if "ResultKt::throwOnFailure" in description:
+        return True
+    if mutator == "NullReturnValsMutator" and (code in ("}", "return") or code.startswith("return@")):
+        return True
+    return "Conditional" in mutator and code != "" and not CONDITION.search(code.replace("->", ""))
 
 
 def die(msg):
@@ -227,18 +246,20 @@ def summarize(report, owned, sources, simple, equivalent):
             kind = "accepted"
             desc_extra = f" — accepted: {why}"
         elif kind == "survived" and "Conditional" in mutator and NULL_BRANCH.search(text):
-            kind = "null branch (likely equivalent)"
+            kind = NULL_BRANCH_KIND
+        elif compiler_generated(line, len(lines_cache[path]), text, mutator, m.findtext("description")):
+            kind = GENERATED_KIND
         counts[fn][kind] += 1
         desc = m.findtext("description") + (desc_extra if kind == "accepted" else "")
         gaps[fn].append((line, kind, desc, text, os.path.relpath(path)))
 
-    kinds = ["killed", "survived", "no coverage", "null branch (likely equivalent)", "accepted"]
+    kinds = ["killed", "survived", "no coverage", NULL_BRANCH_KIND, GENERATED_KIND, "accepted"]
     out = [f"# Oracle gaps — {simple}", "", "| function | " + " | ".join(kinds) + " |", "|---|" + "---|" * len(kinds)]
     clean = sorted(f for f in counts if set(counts[f]) == {"killed"})
     for fn in sorted((f for f in counts if f not in clean), key=lambda f: -(counts[f]["survived"] + counts[f]["no coverage"])):
         out.append(f"| {fn} | " + " | ".join(str(counts[fn][k]) for k in kinds) + " |")
     if clean:
-        out.append(f"| *{len(clean)} more, all killed* | {sum(counts[f]['killed'] for f in clean)} | 0 | 0 | 0 | 0 |")
+        out.append(f"| *{len(clean)} more, all killed* | {sum(counts[f]['killed'] for f in clean)} |" + " 0 |" * (len(kinds) - 1))
     total = sum(sum(c.values()) for c in counts.values())
     real = sum(c["survived"] + c["no coverage"] for c in counts.values())
     totals = f"{total} owned mutants; {real} need a look (survived or not reached)."

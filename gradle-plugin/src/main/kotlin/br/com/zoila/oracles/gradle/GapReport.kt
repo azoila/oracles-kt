@@ -25,6 +25,25 @@ private val DECL = Regex(
 private val PACKAGE = Regex("""^package\s+([\w.]+)""", RegexOption.MULTILINE)
 private val NULL_BRANCH = Regex("""!!|\?\.|\?:|== null|!= null|\.let\b""")
 
+/** Anything in a source line that compiles to a branch; a mutated conditional on a line with none, the compiler wrote. */
+private val CONDITION = Regex(
+    """\b(if|when|while|for|is|in|as\?|takeIf|takeUnless|require|check|filter\w*|any|all|none|first\w*|last\w*|find\w*|count|contains\w*|is\w*Empty|isNullOr\w*)\b|==|!=|<|>|\?|!|&&|\|\|""",
+)
+
+/**
+ * Kotlin plumbing, not the code as written: a line past the end of the file (an inline
+ * function's body, from a library or the stdlib), the coroutine state machine's
+ * `throwOnFailure`, a null returned where a Unit function ends, or a conditional on a line
+ * with no condition in it (a suspend point, an inlined `onFailure`).
+ */
+internal fun compilerGenerated(line: Int, fileLines: Int, code: String, mutator: String, description: String): Boolean = when {
+    line > fileLines -> true
+    "ResultKt::throwOnFailure" in description -> true
+    mutator == "NullReturnValsMutator" && (code == "}" || code == "return" || code.startsWith("return@")) -> true
+    "Conditional" in mutator && code.isNotEmpty() && !CONDITION.containsMatchIn(code.replace("->", "")) -> true
+    else -> false
+}
+
 /** Reads every `*.json` manifest in [dir]; fails on none, or on a format this plugin does not know. */
 internal fun readManifests(dir: File, oracle: String): Declared {
     val files = dir.listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
@@ -78,20 +97,24 @@ internal fun ownedEntry(owned: List<Owned>, mutatedClass: String, sourceFile: St
     return null
 }
 
-private val KINDS = listOf("killed", "survived", "no coverage", "null branch (likely equivalent)", "accepted")
+private const val NULL_BRANCH_KIND = "null branch (likely equivalent)"
+private const val GENERATED_KIND = "compiler-generated (likely equivalent)"
+private val KINDS = listOf("killed", "survived", "no coverage", NULL_BRANCH_KIND, GENERATED_KIND, "accepted")
 
 private data class Gap(val line: Int, val kind: String, val description: String, val text: String, val path: String)
 
 /**
  * Reads Pitest's `mutations.xml` in [reportDir] and writes `summary.md` beside it: per owned
- * function, mutants killed, survived, not reached, on a Kotlin null branch, or accepted.
+ * function, mutants killed, survived, not reached, on a Kotlin null branch, compiler-generated
+ * (Kotlin plumbing: see [compilerGenerated]), or accepted.
  * Returns the summary's head (the table and totals), for the console.
  */
 internal fun summarize(reportDir: File, root: File, owned: List<Owned>, equivalent: List<Equivalent>, title: String): String {
     val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(reportDir, "mutations.xml"))
     val lines = mutableMapOf<String, List<String>>()
+    fun linesOf(path: String) = lines.getOrPut(path) { File(root, path).readLines() }
     fun lineOf(path: String, n: Int): String {
-        val ls = lines.getOrPut(path) { File(root, path).readLines() }
+        val ls = linesOf(path)
         return if (n in 1..ls.size) ls[n - 1].trim() else ""
     }
 
@@ -118,7 +141,10 @@ internal fun summarize(reportDir: File, root: File, owned: List<Owned>, equivale
             kind = "accepted"
             description += " — accepted: $why"
         } else if (kind == "survived" && "Conditional" in mutator && NULL_BRANCH.containsMatchIn(code)) {
-            kind = "null branch (likely equivalent)"
+            kind = NULL_BRANCH_KIND
+        } else if (compilerGenerated(line, linesOf(path).size, code, mutator, description)) {
+            // Not reached counts too: a suspend function's direct return never runs when it always suspends.
+            kind = GENERATED_KIND
         }
         count.merge(kind, 1, Int::plus)
         gaps.getOrPut(fn) { mutableListOf() } += Gap(line, kind, description, code, path)
@@ -130,7 +156,7 @@ internal fun summarize(reportDir: File, root: File, owned: List<Owned>, equivale
     for (fn in counts.keys.filter { it !in clean }.sortedBy { -(n(it, "survived") + n(it, "no coverage")) }) {
         out += "| $fn | " + KINDS.joinToString(" | ") { n(fn, it).toString() } + " |"
     }
-    if (clean.isNotEmpty()) out += "| *${clean.size} more, all killed* | ${clean.sumOf { n(it, "killed") }} | 0 | 0 | 0 | 0 |"
+    if (clean.isNotEmpty()) out += "| *${clean.size} more, all killed* | ${clean.sumOf { n(it, "killed") }} |" + " 0 |".repeat(KINDS.size - 1)
     val total = counts.values.sumOf { it.values.sum() }
     val real = counts.keys.sumOf { n(it, "survived") + n(it, "no coverage") }
     val totals = "$total owned mutants; $real need a look (survived or not reached)."

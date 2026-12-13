@@ -16,7 +16,7 @@ runtime dependencies.
 ```kotlin
 // build.gradle.kts, from Maven Central
 commonTest.dependencies {
-    implementation("br.com.zoila.oracles:oracles:0.3.0")
+    implementation("br.com.zoila.oracles:oracles:0.3.1")
 }
 ```
 
@@ -132,7 +132,7 @@ With the Gradle plugin (on Maven Central: keep `mavenCentral()` in
 ```kotlin
 // build.gradle.kts
 plugins {
-    id("br.com.zoila.oracles") version "0.3.0"
+    id("br.com.zoila.oracles") version "0.3.1"
 }
 
 oracles {
@@ -164,7 +164,12 @@ script; the consumer's build files are untouched) over that oracle's JVM-side
 tests — the Android host tests when the module has Android code, else `jvm()`
 tests — mutating only the owned files and functions, and writes
 `<module>/build/oracle-gaps/<Oracle>/summary.md`: per function, mutants
-killed, survived, not reached, on a Kotlin null branch, or accepted. The
+killed, survived, not reached, on a Kotlin null branch, compiler-generated, or
+accepted. Compiler-generated mutants are Kotlin plumbing rather than the code as
+written — code inlined past the end of the file, the coroutine state machine's
+`throwOnFailure`, a null returned where a Unit function ends, a conditional on a
+line with no condition in it — and, like null branches, are listed but not
+counted as needing a look. The
 mutated runs play only the fixed seed sets (`ORACLE_FIXED_ONLY=1`), so two
 runs over the same code give the same report.
 

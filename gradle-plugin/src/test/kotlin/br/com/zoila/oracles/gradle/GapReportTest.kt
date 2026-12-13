@@ -44,7 +44,7 @@ class GapReportTest {
         val root = createTempDirectory("gaps").toFile()
         val path = "app/src/commonMain/kotlin/a/b/Seats.kt"
         File(root, path).apply { parentFile.mkdirs() }.writeText(
-            "package a.b\nclass Seats {\n  fun book(x: Int?) = x?.let { it > 0 } ?: false\n  fun cancel() = 1 <= 2\n  fun free() = 3\n}\n",
+            "package a.b\nclass Seats {\n  fun book(x: Int?) = x?.let { it > 0 } ?: false\n  fun cancel() = 1 <= 2\n  fun free() = 3\n  suspend fun save() = store.put(1)\n}\n",
         )
         val report = File(root, "report").apply { mkdirs() }
         fun mutation(status: String, method: String, line: Int, mutator: String, description: String) =
@@ -57,17 +57,24 @@ class GapReportTest {
                 mutation("SURVIVED", "cancel", 4, "ConditionalsBoundaryMutator", "changed conditional boundary") +
                 mutation("NO_COVERAGE", "cancel", 4, "MathMutator", "never reached") +
                 mutation("KILLED", "free", 5, "PrimitiveReturnsMutator", "returned 0") +
+                // Kotlin plumbing: a suspend point, the state machine, an inlined body past the end.
+                mutation("SURVIVED", "save", 6, "RemoveConditionalMutator_EQUAL_IF", "removed conditional - replaced equality check with true") +
+                mutation("SURVIVED", "save", 6, "NonVoidMethodCallMutator", "removed call to kotlin/ResultKt::throwOnFailure") +
+                mutation("SURVIVED", "save", 412, "VoidMethodCallMutator", "removed call to co/touchlab/kermit/BaseLogger::processLog") +
+                mutation("NO_COVERAGE", "save", 413, "VoidMethodCallMutator", "inlined, never reached") +
                 "</mutations>",
         )
         val head = summarize(report, root, listOf(Owned("a.b", "Seats.kt", null, path)), listOf(Equivalent("Seats.kt", "1 <= 2", "a boundary nobody reaches")), "SeatsOracle")
         val summary = File(report, "summary.md").readText()
-        assertTrue("| cancel | 0 | 0 | 1 | 0 | 1 |" in summary, summary)
-        assertTrue("| book | 1 | 0 | 0 | 1 | 0 |" in summary, summary)
-        assertTrue("| *1 more, all killed* | 1 | 0 | 0 | 0 | 0 |" in summary, summary)
-        assertTrue("5 owned mutants; 1 need a look (survived or not reached)." in summary, summary)
+        assertTrue("| cancel | 0 | 0 | 1 | 0 | 0 | 1 |" in summary, summary)
+        assertTrue("| book | 1 | 0 | 0 | 1 | 0 | 0 |" in summary, summary)
+        assertTrue("| save | 0 | 0 | 0 | 0 | 4 | 0 |" in summary, summary)
+        assertTrue("| *1 more, all killed* | 1 | 0 | 0 | 0 | 0 | 0 |" in summary, summary)
+        assertTrue("9 owned mutants; 1 need a look (survived or not reached)." in summary, summary)
+        assertTrue("**compiler-generated (likely equivalent)** — removed call to kotlin/ResultKt::throwOnFailure" in summary, summary)
         assertTrue("**accepted** — changed conditional boundary — accepted: a boundary nobody reaches" in summary, summary)
         assertTrue("**null branch (likely equivalent)** — removed conditional" in summary, summary)
-        assertTrue(head.endsWith("| *1 more, all killed* | 1 | 0 | 0 | 0 | 0 |\n\n5 owned mutants; 1 need a look (survived or not reached)."), head)
+        assertTrue(head.endsWith("| *1 more, all killed* | 1 | 0 | 0 | 0 | 0 | 0 |\n\n9 owned mutants; 1 need a look (survived or not reached)."), head)
     }
 
     @Test
